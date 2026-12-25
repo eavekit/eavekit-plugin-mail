@@ -7,6 +7,7 @@ import time
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
+from eavekit import Refuse
 from sqlalchemy import delete, func, insert, select, update
 
 from .store import queue as q
@@ -24,6 +25,20 @@ def now_ms() -> int:
 
 def line(text: str) -> str:
     return " ".join(text.split())[:200]
+
+
+def reason(e: Exception) -> str:
+    """给站长看的原因，不带地址和服务器的原话。"""
+    says = (  # SMTPException 和 SSLError 都算 OSError，所以 OSError 放最后
+        (smtplib.SMTPAuthenticationError, "邮箱服务器不认这个账号或授权码"),
+        (smtplib.SMTPSenderRefused, "邮箱服务器不让用这个地址发，多半要和登录的账号一样"),
+        (smtplib.SMTPRecipientsRefused, "收件地址被退回"),
+        (smtplib.SMTPException, "邮箱服务器没有收下"),
+        (ssl.SSLError, "加密连接没连成，看看端口对不对"),
+        (OSError, "连不上邮箱服务器"),
+        (ValueError, "信的内容读不出来，撤掉它"),
+    )
+    return next((text for kind, text in says if isinstance(e, kind)), "没发出去，看看日志")
 
 
 class Post:
@@ -74,19 +89,52 @@ class Post:
     def stuck(self, db) -> int:
         return db.scalar(select(func.count()).select_from(q).where(q.c.tries >= 3))
 
+    # ---------- 给站长看的 ----------
+    def waiting(self, db) -> list[dict]:
+        cols = q.c.id, q.c.subject, q.c.count, q.c.tries, q.c.after, q.c.error
+        return [{**r._mapping, "error": r.error or ""} for r in db.execute(select(*cols).order_by(q.c.after))]
+
+    def again(self, db, lid: str) -> bool:
+        return db.execute(update(q).where(q.c.id == lid).values(after=0)).rowcount == 1
+
+    def drop(self, db, lid: str) -> bool:
+        return db.execute(delete(q).where(q.c.id == lid)).rowcount == 1
+
+    def test(self) -> None:
+        """现在就给站长发一封。没成抛 Refuse，写明原因。"""
+        if not (self.on and self.set("owner")):
+            raise Refuse("先填好邮箱服务器、从哪个地址发和站长的邮箱", 422)
+        line = Line(self.set)
+        try:
+            line.send(self.write(self.set("owner"), "试一封", "收到这封，说明发信的设置是对的。"))
+        except Exception as e:
+            log.warning("试发没成：%s", type(e).__name__)
+            raise Refuse(reason(e), 502) from None
+        finally:
+            line.close()
+
     # ---------- 往外发 ----------
     def run(self) -> None:
-        """后台每分钟调一次。连邮箱服务器的时候不占数据库连接。"""
-        while self.on and not self.stopped and (letter := self.take()):
-            try:
-                self.send(letter)
-            except Exception as e:  # 不把收件人写进日志
-                log.warning("邮件没发出去，第 %s 次：%s", letter.tries + 1, type(e).__name__)
-                if letter.tries < len(RETRY):
-                    continue
-            with self.kit.host.background() as db:
-                db.execute(delete(q).where(q.c.id == letter.id))
-                db.commit()
+        """后台每分钟调一次。一轮里共用一个连接，连着的时候不占数据库连接。"""
+        line = Line(self.set)
+        try:
+            while self.on and not self.stopped and (letter := self.take()):
+                try:
+                    line.send(self.compose(letter))
+                except Exception as e:  # 不把收件人写进日志
+                    line.close()
+                    log.warning("邮件没发出去，第 %s 次：%s", letter.tries + 1, type(e).__name__)
+                    if letter.tries < len(RETRY):
+                        self.finish(update(q).where(q.c.id == letter.id).values(error=reason(e)))
+                        continue
+                self.finish(delete(q).where(q.c.id == letter.id))
+        finally:
+            line.close()
+
+    def finish(self, what) -> None:
+        with self.kit.host.background() as db:
+            db.execute(what)
+            db.commit()
 
     def take(self):
         """取一封到时间的，先把下次重试的时间写好再去发，发到一半断电也只会晚一点。"""
@@ -101,22 +149,57 @@ class Post:
                 db.commit()
         return row
 
-    def send(self, letter) -> None:
+    def compose(self, letter) -> EmailMessage:
         text = self.vault.open(USE, letter.text)
-        host, port, user, password, sender, name = (self.set(k) for k in ("host", "port", "user", "password", "from", "name"))
         if letter.count > MANY:
             text += f"\n\n另外还有 {letter.count - MANY} 条。"
-        mail = EmailMessage()
-        mail["From"], mail["To"], mail["Subject"] = formataddr((name, sender)), self.vault.open(USE, letter.to), letter.subject
+        return self.write(self.vault.open(USE, letter.to), letter.subject, text, letter.stop)
+
+    def write(self, to: str, subject: str, text: str, stop: str = "") -> EmailMessage:
+        mail, sender = EmailMessage(), self.set("from")
+        mail["From"], mail["To"], mail["Subject"] = formataddr((self.set("name"), sender)), to, subject
         mail["Message-ID"], mail["Auto-Submitted"] = make_msgid(domain=sender.rpartition("@")[2]), "auto-generated"
-        if letter.stop:
-            mail["List-Unsubscribe"], mail["List-Unsubscribe-Post"] = f"<{letter.stop}>", "List-Unsubscribe=One-Click"
-            text += f"\n\n不想再收到，点这里：{letter.stop}"
+        if stop:
+            mail["List-Unsubscribe"], mail["List-Unsubscribe-Post"] = f"<{stop}>", "List-Unsubscribe=One-Click"
+            text += f"\n\n不想再收到，点这里：{stop}"
         mail.set_content(text)
+        return mail
+
+
+class Line:
+    """和邮箱服务器的一个连接，用到才连，一轮里接着用。"""
+
+    def __init__(self, get):
+        self.get, self.server = get, None
+
+    def send(self, mail: EmailMessage) -> None:
+        if self.server:
+            try:
+                self.server.send_message(mail)
+                return
+            except smtplib.SMTPException:  # 有的服务器一个连接只收几封，换个新的再试一次
+                self.close()
+        self.server = self.open()
+        self.server.send_message(mail)
+
+    def open(self) -> smtplib.SMTP:
+        host, port, user, password = (self.get(k) for k in ("host", "port", "user", "password"))
         safe, local = ssl.create_default_context(), host in ("127.0.0.1", "localhost")
-        with smtplib.SMTP_SSL(host, port, timeout=20, context=safe) if port == 465 else smtplib.SMTP(host, port, timeout=20) as server:
+        server = smtplib.SMTP_SSL(host, port, timeout=20, context=safe) if port == 465 else smtplib.SMTP(host, port, timeout=20)
+        try:
             if port != 465 and not local:
                 server.starttls(context=safe)
             if user:
                 server.login(user, password)
-            server.send_message(mail)
+        except BaseException:
+            server.close()
+            raise
+        return server
+
+    def close(self) -> None:
+        server, self.server = self.server, None
+        if server:
+            try:
+                server.quit()
+            except (OSError, smtplib.SMTPException):
+                server.close()

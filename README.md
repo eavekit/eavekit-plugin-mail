@@ -2,29 +2,103 @@
 
 # 邮件
 
-屋檐 EaveKit 的一个插件。做什么、怎么装、有哪些设置，都在 [eavekit_mail/README.md](eavekit_mail/README.md)。
+替别的插件跑腿送信：交给它就行，断线了自己会再送，不用每个插件都学一遍怎么发信。
 
-## 开发
+## 做什么
+
+- 先排队再发，跟着调用一方的事务走：事情没成，信也不会出去。
+- 发不出去隔 1 分钟到 10 小时再试，共 5 次。
+- 没发出去的在后台看得到，为什么也写着，能马上再试或者撤掉。
+- 能给自己试发一封，看设置对不对。
+- 收件人和正文在库里是加密的，发完就删。
+
+不做的：带样式的信、附件、群发、收信。
+
+## 安装和开关
 
 ```bash
-pip install vendor/*.whl   # 先装这里的，免得装到外面同名的包
-pip install -e '.[dev]'
+pip install vendor/*.whl
+```
+
+```python
+kit = Kit(Site(), [Mail()])
+```
+
+1. 填 `mail_host` 和 `mail_from`，两个都填了才会真的发，空着时什么也不做。
+2. 填好后在后台试发一封。
+3. 站点想让 `host.notify` 也发邮件，就在里面调 `tell_owner`。
+
+要协议 0.1，SQLite 或 PostgreSQL 都行，不用参数。站点每分钟调一次 `kit.run_tasks(db)`。
+
+不要它：从清单里去掉，重启。
+
+## 依赖
+
+- 必须有的：能力 `vault`，由站点或别的插件提供。`seal(用途, 文字)` 封起来，`open(用途, 密文)` 打开，打不开抛 `ValueError`。用途是 `mail.letter`。
+- 给别人用的：能力 `mail`，写 `kit.service("mail")` 拿到，没装时是 `None`。三个函数都不提交：
+
+| 函数 | 作用 |
+|---|---|
+| `later(db, 键, 收件人, 标题, 正文, minutes=0, stop="")` | 过几分钟发。键相同的只排一封，最长 80 个字符。`stop` 是退订地址 |
+| `cancel(db, 键)` | 还没发就撤掉，返回来没来得及 |
+| `tell_owner(db, 种类, 标题, 正文)` | 告诉站长，同一类 10 分钟内攒成一封 |
+
+- 往公共位置 `monitor.checks` 放了有几封信一直发不出去，由告警插件来问。
+- 会连 `mail_host` 指的邮箱服务器，连不上就留在队列里重试。
+
+## 设置
+
+| 键 | 名字 | 默认 | 说明 |
+|---|---|---|---|
+| `mail_host` | 邮箱服务器 | 空 | 空着就不发邮件 |
+| `mail_port` | 端口 | 465 | 465 全程加密，别的端口先连上再加密 |
+| `mail_user` | 登录邮箱的账号 | 空 | |
+| `mail_password` | 密码或授权码 | 空 | 站点要当成秘密保存，不要显示出来 |
+| `mail_from` | 从哪个地址发 | 空 | 空着就不发邮件 |
+| `mail_name` | 发件人的名字 | 空 | |
+| `mail_owner` | 站长的邮箱 | 空 | 空着就不给站长发 |
+
+## 权限
+
+| 键 | 能做什么 | 建议给谁 |
+|---|---|---|
+| `mail:manage` | 看和处理等着发的邮件，试发一封 | 站长 |
+
+## 接口
+
+| 接口 | 谁能调 | 做什么 |
+|---|---|---|
+| `GET /admin/mail` | `mail:manage` | 发信开着没有，还有哪些信等着发、试了几次、上次为什么没成。不给收件人和正文 |
+| `POST /admin/mail/test` | `mail:manage` | 马上给 `mail_owner` 发一封，没成回 502 和原因 |
+| `POST /admin/mail/{lid}/again` | `mail:manage` | 不等了，下一轮就发 |
+| `POST /admin/mail/{lid}/drop` | `mail:manage` | 不发了 |
+
+## 数据表
+
+| 表 | 存什么 | 有没有个人信息 |
+|---|---|---|
+| `mail_queue` | 等着发的邮件，发完就删 | 有，收件人和正文，都加密 |
+
+## 停用和移除
+
+没发出去的信留在 `mail_queue`，重新装上会接着发，可能已经过时，不想发就先清空这张表。不再要了，先备份，再删 `mail_queue` 表。
+
+## 升级记录
+
+### 0.2.0
+
+多了看队列、马上再试、撤掉、试发一封四个接口，和权限 `mail:manage`。同一轮的信共用一个连接，发信排在同一轮别的任务后面，刚排的信不用再等一分钟。`mail_queue` 多一列 `error`，由 `kit.prepare()` 自己加上。没有升级步骤，能直接退回 0.1.0。
+
+### 0.1.0
+
+第一版，没有升级步骤。原来就有 `mail_queue` 表的站点直接接着用，`vault` 的钥匙没换就能读出排着队的信。
+
+## 动手改
+
+```bash
+pip install vendor/*.whl
+pip install --find-links vendor -e '.[dev]'
 pytest && (cd web && node --test)
 ```
 
-换成 PostgreSQL 测，会清空那个库的 `public`，只能指向空库：
-
-```bash
-EAVEKIT_TEST_DB=postgresql+psycopg://用户:密码@127.0.0.1/空库 pytest
-```
-
-框架的安装包在 `vendor/`，换新版就换掉这个文件，再改 `pyproject.toml` 里的版本。
-
-## 发版
-
-1. 改四处版本：`pyproject.toml`、插件类里的 `version`、`web/package.json`、说明里的升级记录。测试会核对。
-2. 合并以后打标签：`git tag v0.1.0 && git push origin v0.1.0`。
-3. 自动检查会打包并发到这个仓库的 Releases，里面有后端、前端两个安装包和哈希。
-4. 站点把安装包放进自己的 `vendor/`，写死版本和哈希。
-
-自动检查用的是框架仓库里公用的那一份，不要在这里另写。
+[怎么测](https://github.com/eavekit/eavekit/blob/main/docs/test-a-plugin.md) · [怎么发版](https://github.com/eavekit/eavekit/blob/main/docs/release.md)

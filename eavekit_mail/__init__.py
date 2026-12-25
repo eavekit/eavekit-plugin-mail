@@ -1,8 +1,9 @@
 """邮件：先排队，每分钟发一轮。给别的插件提供能力 mail。声明和接线放这里，表在 store.py，做事的在 service.py。"""
 
-from eavekit import Plugin, Setting, Task
+from eavekit import Permission, Plugin, Setting, Task
 
 from . import store
+from .api import build
 from .service import Post
 
 
@@ -10,10 +11,11 @@ class Mail(Plugin):
     name = "mail"
     title = "邮件"
     protocol = "0.1"
-    version = "0.1.0"
+    version = "0.2.0"
     needs = ("vault",)
     provides = ("mail",)
     metadata = store.meta
+    permissions = (Permission("mail:manage", "看和处理等着发的邮件", "邮件"),)
     settings = (
         Setting("mail_host", "邮箱服务器", "", "空着就不发邮件"),
         Setting("mail_port", "端口", 465, "465 全程加密，别的端口先连上再加密"),
@@ -23,7 +25,7 @@ class Mail(Plugin):
         Setting("mail_name", "发件人的名字", ""),
         Setting("mail_owner", "站长的邮箱", "", "空着就不给站长发"),
     )
-    tasks = (Task("发邮件", "send", 1),)
+    tasks = (Task("发邮件", "send", 1, last=True),)  # 同一轮里别的任务刚排的，也一起发
     slots = {"monitor.checks": "troubles"}
 
     def setup(self, kit):
@@ -39,6 +41,9 @@ class Mail(Plugin):
     def send(self, db):
         self.kit.host.release(db)  # 连邮箱服务器可能很慢，先把数据库连接还掉
         self.post.run()
+
+    def routers(self):
+        return [build(self.kit, self.post)]
 
     def troubles(self, db):
         stuck = self.post.stuck(db)

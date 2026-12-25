@@ -15,4 +15,5 @@ queue = Table(
     Column("count", BigInteger, nullable=False, default=1),
     Column("tries", BigInteger, nullable=False, default=0),
     Column("after", BigInteger, nullable=False),
+    Column("error", String(200)),  # 上次为什么没发出去，不含地址
 )

@@ -1,8 +1,14 @@
-import pytest
-from eavekit import check
-from fakepost import fake_post
-from sqlalchemy import func, select, update
+import smtplib
+import ssl
 
+import pytest
+from eavekit import Kit, check
+from fakepost import fake_post
+from safe import Safe
+from sqlalchemy import func, select, text, update
+
+from eavekit_mail import Mail
+from eavekit_mail.service import reason
 from eavekit_mail.store import queue as q
 
 
@@ -142,3 +148,83 @@ def test_functions_do_not_commit(post, kit, site):
         it.later(db, "k", "a@example.com", "标题", "正文")
         it.tell_owner(db, "x", "标题", "正文")
         assert it.cancel(db, "k")
+
+
+def test_one_connection_for_a_round(post, mail):
+    for i in range(5):
+        mail.later(f"k{i}", "a@example.com", f"第 {i} 封", "正文")
+    mail.deliver()
+    assert len(post.box) == 5 and post.lines == 1
+
+
+def test_server_that_takes_a_few_at_a_time(post, mail):
+    """对方中途挂断就换个连接接着发，不算没发出去，也不会多发。"""
+    post.most = 2
+    for i in range(5):
+        mail.later(f"k{i}", "a@example.com", f"第 {i} 封", "正文")
+    mail.deliver()
+    assert sorted(m["subject"] for m in post.box) == [f"第 {i} 封" for i in range(5)] and post.lines == 3 and mail.waiting() == 0
+
+
+def test_queue_page(post, mail, client):
+    mail.later("k", "someone@example.com", "标题", "不能给人看的正文")
+    post.broken = True
+    mail.deliver()
+    got = client.get("/admin/mail")
+    (item,) = got.json()["items"]
+    assert got.json()["on"] and item["subject"] == "标题" and item["tries"] == 1 and item["error"] == "邮箱服务器没有收下"
+    assert "someone" not in got.text and "正文" not in got.text
+    post.broken = False
+    assert client.post(f"/admin/mail/{item['id']}/again").json() == {"ok": True}
+    mail.deliver()
+    assert len(post.box) == 1 and client.post(f"/admin/mail/{item['id']}/again").status_code == 409
+
+
+def test_drop_from_the_queue(post, mail, client):
+    mail.later("k", "a@example.com", "标题", "正文", minutes=5)
+    url = f"/admin/mail/{client.get('/admin/mail').json()['items'][0]['id']}/drop"
+    assert [client.post(url).status_code for _ in range(2)] == [200, 409] and mail.waiting() == 0
+
+
+def test_try_one(post, client, site):
+    assert client.post("/admin/mail/test").json() == {"ok": True} and post.box[0]["to"] == "me@example.com"
+    post.broken = True
+    assert client.post("/admin/mail/test").json()["detail"] == "邮箱服务器没有收下"
+    post.shutdown()
+    post.server_close()
+    assert client.post("/admin/mail/test").json()["detail"] == "连不上邮箱服务器"
+    site.stored["mail_owner"] = ""
+    assert client.post("/admin/mail/test").status_code == 422
+
+
+def test_reasons_say_what_to_fix():
+    assert "授权码" in reason(smtplib.SMTPAuthenticationError(535, b"me@example.com bad"))
+    assert "端口" in reason(ssl.SSLError("x")) and "连不上" in reason(TimeoutError()) and "日志" in reason(KeyError("me@example.com"))
+
+
+@pytest.mark.parametrize("can,status", [(None, 401), ("", 403), ("mail:manage", 200)])
+def test_who_may(client, can, status):
+    del client.headers["x-can"]
+    head = {} if can is None else {"x-can": can}
+    assert client.get("/admin/mail", headers=head).status_code == status
+    if status != 200:
+        assert {client.post(f"/admin/mail/{what}", headers=head).status_code for what in ("test", "a/again", "a/drop")} == {status}
+
+
+def test_old_queue_goes_on(site):
+    """0.1.0 排着队的信，升上来照样发。"""
+    with site.session() as db:
+        db.execute(text('CREATE TABLE mail_queue (id VARCHAR(32) PRIMARY KEY, key VARCHAR(80) NOT NULL UNIQUE, "to" TEXT NOT NULL, subject VARCHAR(200) NOT NULL, '
+                        "text TEXT NOT NULL, stop VARCHAR(300) NOT NULL, count BIGINT NOT NULL, tries BIGINT NOT NULL, after BIGINT NOT NULL)"))
+        db.commit()
+    kit = Kit(site, [Safe(), Mail()])
+    vault = kit.service("vault")
+    with site.session() as db:
+        sealed = {"to": vault.seal("mail.letter", "a@example.com"), "text": vault.seal("mail.letter", "旧的")}
+        db.execute(text("INSERT INTO mail_queue VALUES ('a', 'k', :to, '标题', :text, '', 1, 0, 1)"), sealed)
+        db.commit()
+    kit.prepare()
+    with fake_post() as server:
+        site.stored |= {"mail_host": "127.0.0.1", "mail_port": server.server_address[1], "mail_from": "blog@example.com"}
+        kit.service("mail").run()
+        assert "旧的" in server.box[0].get_content()

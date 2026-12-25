@@ -1,2 +1,10 @@
-// 邮件没有页面，只报个名字，站点的清单里前后端对得上
+// 邮件的前端：只有逻辑，页面由站点写。菜单由站点传进来
 export const mailPlugin = ({ menus = [] } = {}) => ({ name: 'mail', protocol: '0.1', requires: [], menus })
+
+// host.api 见协议第 10 节。每一封是 { id, subject, count, tries, after, error }，after 是什么时候再发，毫秒
+export const createMail = ({ api }) => ({
+  load: () => api.get('/admin/mail'),
+  test: () => api.post('/admin/mail/test'),
+  again: id => api.post(`/admin/mail/${id}/again`),
+  drop: id => api.post(`/admin/mail/${id}/drop`)
+})

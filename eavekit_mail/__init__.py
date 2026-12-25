@@ -11,14 +11,14 @@ class Mail(Plugin):
     name = "mail"
     title = "邮件"
     protocol = "0.1"
-    version = "0.2.1"
+    version = "0.2.2"
     needs = ("vault",)
     provides = ("mail",)
     metadata = store.meta
     permissions = (Permission("mail:manage", "看和处理等着发的邮件", "邮件"),)
     settings = (
         Setting("mail_host", "邮箱服务器", "", "空着就不发邮件", careful=True),
-        Setting("mail_port", "端口", 465, "465 全程加密，别的端口先连上再加密", careful=True),
+        Setting("mail_port", "端口", 465, "465 全程加密，别的端口先连上再加密", least=1, most=65535, careful=True),
         Setting("mail_user", "登录邮箱的账号", "", careful=True),
         Setting("mail_password", "密码或授权码", "", "站点要当成秘密保存，不要显示出来", secret=True, careful=True),
         Setting("mail_from", "从哪个地址发", "", "空着就不发邮件"),

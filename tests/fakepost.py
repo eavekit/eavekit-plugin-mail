@@ -3,6 +3,7 @@ import email
 import email.policy
 import socketserver
 import threading
+from base64 import b64decode
 from contextlib import contextmanager
 
 
@@ -11,6 +12,7 @@ class FakePost(socketserver.ThreadingTCPServer):
 
     def __init__(self):
         self.box, self.broken, self.lines, self.most = [], False, 0, 0  # most 是一个连接最多收几封，0 不限
+        self.says = {}  # 哪个命令要回什么难听的话，例如 {"DATA": "550 too many"}
         super().__init__(("127.0.0.1", 0), Talk)
 
 
@@ -26,6 +28,16 @@ class Talk(socketserver.StreamRequestHandler):
             word = line[:4].upper()
             if word == b"MAIL" and self.server.most and got == self.server.most:
                 return say("421 enough")
+            if word.decode() in self.server.says:
+                say(self.server.says[word.decode()])
+                continue
+            if word == b"EHLO":
+                say("250-fake\r\n250 AUTH PLAIN")
+                continue
+            if word == b"AUTH":
+                self.server.login = b64decode(line.split()[2]).decode().split("\0")[1:]
+                say("235 ok")
+                continue
             if word == b"DATA":
                 got += 1
                 say("354 go")

@@ -8,6 +8,7 @@ test('报名字和版本', () => {
 test('队列的几个动作', async () => {
   const sent = [], mail = createMail({ api: { get: async path => path, post: async path => sent.push(path) } })
   assert.equal(await mail.load(), '/admin/mail')
+  assert.equal(await mail.boxes(), '/admin/mail/boxes')
   await mail.test()
   await mail.again('a')
   await mail.drop('a')

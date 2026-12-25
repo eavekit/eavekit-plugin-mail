@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from fastapi import Path as InPath
 from sqlalchemy.orm import Session
 
+from .boxes import BOXES, CHECKED
 from .service import Post
 
 Lid = Annotated[str, InPath(max_length=32, pattern="^[0-9a-f]+$")]
@@ -23,6 +24,11 @@ def build(kit, post: Post) -> APIRouter:
     def queue(me: Me, db: Db):
         """等着发的，不给收件人和正文"""
         return {"on": post.on, "items": post.waiting(db)}
+
+    @api.get("/boxes")
+    def boxes(me: Me):
+        """能直接选的邮箱，和密码在哪里拿"""
+        return {"checked": CHECKED, "items": [{"name": name, **vars(box)} for name, box in BOXES.items()]}
 
     @api.post("/test")
     def test(me: Me, db: Db):

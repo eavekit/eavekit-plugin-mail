@@ -9,7 +9,8 @@
 - 先排队再发，跟着调用一方的事务走：事情没成，信也不会出去。
 - 发不出去隔 1 分钟到 10 小时再试，共 5 次。
 - 没发出去的在后台看得到，为什么也写着，能马上再试或者撤掉。
-- 能给自己试发一封，看设置对不对。
+- 常见的邮箱选一下就行，只填账号和密码。
+- 能给自己试发一封，没成会说原因，密码该去哪里拿也一起告诉你。
 - 收件人和正文在库里是加密的，发完就删。
 
 不做的：带样式的信、附件、群发、收信。
@@ -24,7 +25,7 @@ pip install vendor/*.whl
 kit = Kit(Site(), [Mail()])
 ```
 
-1. 填 `mail_host` 和 `mail_from`，两个都填了才会真的发，空着时什么也不做。
+1. 在 `mail_box` 选用哪家的邮箱，填 `mail_user` 和 `mail_password`，再填 `mail_owner`。没有你那家，就留着“自定义”，自己填 `mail_host`、`mail_port` 和 `mail_from`。没填齐时什么也不做。
 2. 填好后在后台试发一封。
 3. 站点想让 `host.notify` 也发邮件，就在里面调 `tell_owner`。
 
@@ -32,29 +33,51 @@ kit = Kit(Site(), [Mail()])
 
 不要它：从清单里去掉，重启。
 
+### 能直接选的邮箱
+
+照各家官方说明填的，2026-12-25 查过，都全程加密。
+
+| 选哪家 | 服务器 | 端口 | 密码在哪里拿 | 官方说明 |
+|---|---|---|---|---|
+| 阿里云企业邮箱 | `smtp.qiye.aliyun.com` | 465 | 网页邮箱：设置、账户与安全、账户安全、三方客户端安全密码 | [看](https://help.aliyun.com/zh/document_detail/36576.html) |
+| 阿里云邮件推送 | `smtpdm.aliyun.com` | 465 | 邮件推送控制台：发信地址、设置 SMTP 密码 | [看](https://help.aliyun.com/zh/direct-mail/smtp-endpoints) |
+| QQ 邮箱 | `smtp.qq.com` | 465 | 网页邮箱：设置、账号与安全、安全设置，开启服务后生成授权码。不是 QQ 密码 | [看](https://help.mail.qq.com/detail/108/1090) |
+| 腾讯企业邮箱 | `smtp.exmail.qq.com` | 465 | 邮箱的密码；开了安全登录的，在网页邮箱的设置里生成客户端专用密码 | [看](https://open.work.weixin.qq.com/help2/pc/19886) |
+| 163 邮箱 | `smtp.163.com` | 465 | 网页邮箱：设置、POP3/SMTP/IMAP，开启服务后生成授权码，只显示一次 | [看](https://help.mail.163.com/faqDetail.do?code=d7a5dc8471cd0c0e8b4b8f4f8e49998b374173cfe9171305fa1ce630d7f67ac2a5feb28b66796d3b) |
+| Gmail | `smtp.gmail.com` | 465 | 谷歌账号先开两步验证，再到 myaccount.google.com/apppasswords 建一个应用专用密码 | [看](https://support.google.com/accounts/answer/185833) |
+
+- 阿里云企业邮箱的新账号，默认不让程序登录。管理员先在域管理后台的“安全、账号安全、访问策略”里关掉三方客户端访问策略，等 5 分钟。
+- 阿里云企业邮箱和邮件推送都有发信次数限制，企业邮箱的具体数字[不对外公布](https://help.aliyun.com/zh/document_detail/36642.html)。被拦下时这一轮先停，过一会儿自己再试。验证码发得多的站，更适合用邮件推送。
+- Outlook 个人邮箱选不了：[微软要求](https://support.microsoft.com/en-us/outlook/pop-imap-and-smtp-settings-for-outlook-com)用网页授权登录，光有密码连不上。
+- 从哪个地址发，默认就是账号。多数邮箱不许填别的。
+
+密码只留在服务器上，后台、日志和报错里都不出现。填的时候直接改配置文件或在设置页里输，别写进命令，命令会留在历史记录里。
+
 ## 依赖
 
 - 必须有的：能力 `vault`，由站点或别的插件提供。`seal(用途, 文字)` 封起来，`open(用途, 密文)` 打开，打不开抛 `ValueError`。用途是 `mail.letter`。
-- 给别人用的：能力 `mail`，写 `kit.service("mail")` 拿到，没装时是 `None`。三个函数都不提交：
+- 给别人用的：能力 `mail`，写 `kit.service("mail")` 拿到，没装时是 `None`。前三个都不提交：
 
 | 函数 | 作用 |
 |---|---|
 | `later(db, 键, 收件人, 标题, 正文, minutes=0, stop="")` | 过几分钟发。键相同的只排一封，最长 80 个字符。`stop` 是退订地址 |
 | `cancel(db, 键)` | 还没发就撤掉，返回来没来得及 |
 | `tell_owner(db, 种类, 标题, 正文)` | 告诉站长，同一类 10 分钟内攒成一封 |
+| `now(键)` | 这封不等下一轮，马上发，例如验证码。排好并提交以后，放在后台任务里调。没成就留在队列里照常重试 |
 
 - 往公共位置 `monitor.checks` 放了有几封信一直发不出去，由告警插件来问。
-- 会连 `mail_host` 指的邮箱服务器，连不上就留在队列里重试。
+- 会连选的那家或 `mail_host` 指的邮箱服务器，连不上就留在队列里重试。
 
 ## 设置
 
 | 键 | 名字 | 默认 | 说明 |
 |---|---|---|---|
-| `mail_host` | 邮箱服务器 | 空 | 空着就不发邮件 |
-| `mail_port` | 端口 | 465 | 465 全程加密，别的端口先连上再加密 |
+| `mail_box` | 用哪家的邮箱 | 自定义 | 选了一家，服务器和端口就不用填 |
+| `mail_host` | 邮箱服务器 | 空 | 只在自定义时要填，空着就不发邮件 |
+| `mail_port` | 端口 | 465 | 只在自定义时要填。465 全程加密，别的端口先连上再加密 |
 | `mail_user` | 登录邮箱的账号 | 空 | |
 | `mail_password` | 密码或授权码 | 空 | 站点要当成秘密保存，不要显示出来 |
-| `mail_from` | 从哪个地址发 | 空 | 空着就不发邮件 |
+| `mail_from` | 从哪个地址发 | 空 | 选了一家时可以空着，就用账号。自定义时空着就不发邮件 |
 | `mail_name` | 发件人的名字 | 空 | |
 | `mail_owner` | 站长的邮箱 | 空 | 空着就不给站长发 |
 
@@ -69,6 +92,7 @@ kit = Kit(Site(), [Mail()])
 | 接口 | 谁能调 | 做什么 |
 |---|---|---|
 | `GET /admin/mail` | `mail:manage` | 发信开着没有，还有哪些信等着发、试了几次、上次为什么没成。不给收件人和正文 |
+| `GET /admin/mail/boxes` | `mail:manage` | 能直接选的邮箱，和密码在哪里拿 |
 | `POST /admin/mail/test` | `mail:manage` | 马上给 `mail_owner` 发一封，没成回 502 和原因 |
 | `POST /admin/mail/{lid}/again` | `mail:manage` | 不等了，下一轮就发 |
 | `POST /admin/mail/{lid}/drop` | `mail:manage` | 不发了 |
@@ -84,6 +108,10 @@ kit = Kit(Site(), [Mail()])
 没发出去的信留在 `mail_queue`，重新装上会接着发，可能已经过时，不想发就先清空这张表。不再要了，先备份，再删 `mail_queue` 表。
 
 ## 升级记录
+
+### 0.2.3
+
+多了 `mail_box`，常见的邮箱选一下就行。试发没成时，原因说得更细。多了 `now`，验证码不用等下一轮。邮箱嫌发得太多时，这一轮先停。原来的设置不用动，`mail_box` 默认是自定义，照旧用自己填的。没有升级步骤。退回 0.2.2 前，先把 `mail_host`、`mail_port` 和 `mail_from` 填上，旧版不认 `mail_box`。
 
 ### 0.2.2
 

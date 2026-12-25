@@ -1,5 +1,7 @@
+import json
 import smtplib
 import ssl
+import threading
 
 import pytest
 from eavekit import Kit, check
@@ -8,6 +10,7 @@ from safe import Safe
 from sqlalchemy import func, select, text, update
 
 from eavekit_mail import Mail
+from eavekit_mail.boxes import BOXES, Box
 from eavekit_mail.service import reason
 from eavekit_mail.store import queue as q
 
@@ -202,11 +205,106 @@ def test_reasons_say_what_to_fix():
     assert "端口" in reason(ssl.SSLError("x")) and "连不上" in reason(TimeoutError()) and "日志" in reason(KeyError("me@example.com"))
 
 
+@pytest.fixture
+def aliyun(post, site, monkeypatch):
+    """选了阿里云企业邮箱，只填账号和密码。地址换成假的服务器。"""
+    real = BOXES["阿里云企业邮箱"]
+    monkeypatch.setitem(BOXES, "阿里云企业邮箱", Box("127.0.0.1", real.password, real.page, real.refused, post.server_address[1]))
+    site.stored = {"mail_box": "阿里云企业邮箱", "mail_user": "hi@example.com", "mail_password": " abcd efgh\u00a0ijkl\n", "mail_owner": "me@example.com"}
+    return post
+
+
+def test_pick_a_box_then_only_account_and_password(aliyun, client):
+    assert client.post("/admin/mail/test").json() == {"ok": True}
+    assert aliyun.login == ["hi@example.com", "abcdefghijkl"] and "hi@example.com" in aliyun.box[0]["from"]
+
+
+def test_box_wins_over_old_server(site, kit):
+    """从自定义换过来，原来填的服务器和端口留着也不碍事。"""
+    site.stored = {"mail_box": "QQ 邮箱", "mail_host": "old.example.com", "mail_port": 25, "mail_user": "a@qq.com", "mail_password": "x"}
+    it = kit.service("mail")
+    assert (it.set("host"), it.set("port"), it.on) == ("smtp.qq.com", 465, True)
+    site.stored["mail_password"] = ""
+    assert not it.on
+    site.stored["mail_box"] = "没听过的"  # 当成自定义，用自己填的
+    assert (it.set("host"), it.set("port")) == ("old.example.com", 25)
+
+
+def test_every_box_is_complete(client):
+    got = client.get("/admin/mail/boxes").json()
+    assert len(got["items"]) == len(BOXES) >= 6 and got["checked"]
+    for it in got["items"]:
+        assert it["port"] == 465 and it["host"].startswith("smtp") and it["password"] and it["page"].startswith("https://")
+
+
+def test_password_is_never_shown(aliyun, client, caplog, site):
+    aliyun.says = {"AUTH": "535 hi@example.com abcdefghijkl bad"}
+    got = client.post("/admin/mail/test")
+    assert got.status_code == 502 and "三方客户端安全密码" in got.json()["detail"] and "访问策略" in got.json()["detail"]
+    site.stored["mail_password"] = "全角的密码"
+    bad = client.post("/admin/mail/test")
+    assert "不认这个账号" in bad.json()["detail"]
+    seen = got.text + bad.text + client.get("/admin/mail").text + client.get("/admin/mail/boxes").text + json.dumps(caplog.messages)
+    assert "abcd" not in seen and "全角的密码" not in seen and "hi@example.com" not in seen
+
+
+@pytest.mark.parametrize("says,told", [
+    ({"AUTH": "535 5.7.139 Authentication unsuccessful, basic authentication is disabled."}, "不再收密码登录"),
+    ({"AUTH": "535 Error: login too frequently"}, "发得太多太快"),
+    ({"MAIL": "553 sender must equal auth user"}, "要和登录的账号一样"),
+    ({"RCPT": "550 mailbox full, over quota"}, "收件地址被退回"),
+    ({"DATA": "554 too frequently sending"}, "发得太多太快"),
+])
+def test_what_went_wrong(aliyun, client, says, told):
+    aliyun.says = says
+    assert told in client.post("/admin/mail/test").json()["detail"]
+
+
+def test_stop_the_round_when_told_to_slow_down(post, mail, client):
+    for i in range(3):
+        mail.later(f"k{i}", "a@example.com", f"第 {i} 封", "正文")
+    post.says = {"DATA": "554 too frequently sending"}
+    mail.deliver()
+    assert sorted(i["tries"] for i in client.get("/admin/mail").json()["items"]) == [0, 0, 1]
+    post.says = {}
+    mail.deliver(1)
+    assert len(post.box) == 3 and mail.waiting() == 0
+
+
+def test_send_this_one_now(post, mail, kit):
+    """验证码不等下一轮，别的信不跟着走。"""
+    it = kit.service("mail")
+    mail.later("code", "a@example.com", "验证码", "123456")
+    mail.later("other", "b@example.com", "别的", "正文")
+    it.now("code")
+    it.now("code")
+    it.now("没有这封")
+    assert [m["subject"] for m in post.box] == ["验证码"] and mail.waiting() == 1
+    post.broken = True
+    it.now("other")
+    assert mail.waiting() == 1  # 没成就留着
+    post.broken = False
+    mail.deliver(1)
+    assert len(post.box) == 2
+
+
+def test_two_senders_send_once(post, mail, kit):
+    for i in range(6):
+        mail.later(f"k{i}", "a@example.com", f"第 {i} 封", "正文")
+    it = kit.service("mail")
+    crew = [threading.Thread(target=go) for go in (it.run, it.run, *(lambda i=i: it.now(f"k{i}") for i in range(6)))]
+    [t.start() for t in crew]
+    [t.join() for t in crew]
+    it.run()
+    assert len({m["subject"] for m in post.box}) == len(post.box) == 6
+
+
 @pytest.mark.parametrize("can,status", [(None, 401), ("", 403), ("mail:manage", 200)])
 def test_who_may(client, can, status):
     del client.headers["x-can"]
     head = {} if can is None else {"x-can": can}
     assert client.get("/admin/mail", headers=head).status_code == status
+    assert client.get("/admin/mail/boxes", headers=head).status_code == status
     if status != 200:
         assert {client.post(f"/admin/mail/{what}", headers=head).status_code for what in ("test", "a/again", "a/drop")} == {status}
 

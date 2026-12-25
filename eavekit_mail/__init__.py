@@ -11,19 +11,19 @@ class Mail(Plugin):
     name = "mail"
     title = "邮件"
     protocol = "0.1"
-    version = "0.2.0"
+    version = "0.2.1"
     needs = ("vault",)
     provides = ("mail",)
     metadata = store.meta
     permissions = (Permission("mail:manage", "看和处理等着发的邮件", "邮件"),)
     settings = (
-        Setting("mail_host", "邮箱服务器", "", "空着就不发邮件"),
-        Setting("mail_port", "端口", 465, "465 全程加密，别的端口先连上再加密"),
-        Setting("mail_user", "登录邮箱的账号", ""),
-        Setting("mail_password", "密码或授权码", "", "站点要当成秘密保存，不要显示出来"),
+        Setting("mail_host", "邮箱服务器", "", "空着就不发邮件", careful=True),
+        Setting("mail_port", "端口", 465, "465 全程加密，别的端口先连上再加密", careful=True),
+        Setting("mail_user", "登录邮箱的账号", "", careful=True),
+        Setting("mail_password", "密码或授权码", "", "站点要当成秘密保存，不要显示出来", secret=True, careful=True),
         Setting("mail_from", "从哪个地址发", "", "空着就不发邮件"),
         Setting("mail_name", "发件人的名字", ""),
-        Setting("mail_owner", "站长的邮箱", "", "空着就不给站长发"),
+        Setting("mail_owner", "站长的邮箱", "", "空着就不给站长发", careful=True),
     )
     tasks = (Task("发邮件", "send", 1, last=True),)  # 同一轮里别的任务刚排的，也一起发
     slots = {"monitor.checks": "troubles"}

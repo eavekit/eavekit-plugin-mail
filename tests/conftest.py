@@ -4,13 +4,13 @@ import os
 
 import pytest
 from eavekit import Host, Kit
-from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.testclient import TestClient
+from fastapi import Depends, Header, HTTPException
+from safe import Safe
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
-from eavekit_example import Example
+from eavekit_mail import Mail
 
 PG = os.environ.get("EAVEKIT_TEST_DB")
 
@@ -70,15 +70,8 @@ def site(tmp_path):
 
 @pytest.fixture
 def kit(site):
-    it = Kit(site, [Example()])
+    it = Kit(site, [Safe(), Mail()])
     it.prepare()
     it.start()
     yield it
     it.stop()
-
-
-@pytest.fixture
-def client(kit):
-    app = FastAPI()
-    app.include_router(kit.router())
-    return TestClient(app, headers={"x-can": "example:edit"})

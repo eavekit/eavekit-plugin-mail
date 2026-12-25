@@ -4,6 +4,7 @@ import ssl
 import threading
 
 import pytest
+from conftest import OURS
 from eavekit import Kit, check
 from fakepost import fake_post
 from safe import Safe
@@ -315,7 +316,7 @@ def test_old_queue_goes_on(site):
         db.execute(text('CREATE TABLE mail_queue (id VARCHAR(32) PRIMARY KEY, key VARCHAR(80) NOT NULL UNIQUE, "to" TEXT NOT NULL, subject VARCHAR(200) NOT NULL, '
                         "text TEXT NOT NULL, stop VARCHAR(300) NOT NULL, count BIGINT NOT NULL, tries BIGINT NOT NULL, after BIGINT NOT NULL)"))
         db.commit()
-    kit = Kit(site, [Safe(), Mail()])
+    kit = Kit(site, [Safe(), Mail()], replace=OURS)
     vault = kit.service("vault")
     with site.session() as db:
         sealed = {"to": vault.seal("mail.letter", "a@example.com"), "text": vault.seal("mail.letter", "旧的")}

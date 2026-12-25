@@ -29,6 +29,8 @@ kit = Kit(Site(), [Mail()])
 2. 填好后在后台试发一封。
 3. 站点想让 `host.notify` 也发邮件，就在里面调 `tell_owner`。
 
+页面用现成的：`import mail from 'eavekit-mail-web/page.js'`，把 `mail(host)` 放进 `createKit` 的 `plugins`。装了插件管理的站点，在后台装上就有。
+
 要协议 0.1，SQLite 或 PostgreSQL 都行，不用参数。站点每分钟调一次 `kit.run_tasks(db)`。
 
 不要它：从清单里去掉，重启。
@@ -54,6 +56,13 @@ kit = Kit(Site(), [Mail()])
 密码只留在服务器上，后台、日志和报错里都不出现。填的时候直接改配置文件或在设置页里输，别写进命令，命令会留在历史记录里。
 
 ## 依赖
+
+- 要一起装：[安全防护](https://github.com/eavekit/eavekit-plugin-safety) 0.1.x。站点自己给 `vault` 的，在 `site.toml` 里写明替代，不然启动时报错，报错里有写法：
+
+```toml
+[replace]
+"eavekit/eavekit-plugin-safety" = "site"
+```
 
 - 必须有的：能力 `vault`，由站点或别的插件提供。`seal(用途, 文字)` 封起来，`open(用途, 密文)` 打开，打不开抛 `ValueError`。用途是 `mail.letter`。
 - 给别人用的：能力 `mail`，写 `kit.service("mail")` 拿到，没装时是 `None`。前三个都不提交：
@@ -108,6 +117,10 @@ kit = Kit(Site(), [Mail()])
 没发出去的信留在 `mail_queue`，重新装上会接着发，可能已经过时，不想发就先清空这张表。不再要了，先备份，再删 `mail_queue` 表。
 
 ## 升级记录
+
+### 0.2.4
+
+后台有现成的邮件页，装了插件管理的站点，装上就有。要框架 0.1.10。自己给 `vault` 的站点，升级时在 `site.toml` 加上“依赖”里写的替代。没有升级步骤，能直接退回 0.2.3。
 
 ### 0.2.3
 

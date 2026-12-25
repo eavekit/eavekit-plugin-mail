@@ -12,7 +12,9 @@ class Mail(Plugin):
     name = "mail"
     title = "邮件"
     protocol = "0.1"
-    version = "0.2.3"
+    version = "0.2.4"
+    project = "eavekit/eavekit-plugin-mail"
+    depends = ("eavekit/eavekit-plugin-safety >=0.1,<0.2",)
     needs = ("vault",)
     provides = ("mail",)
     metadata = store.meta

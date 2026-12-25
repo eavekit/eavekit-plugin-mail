@@ -1,5 +1,7 @@
-// 邮件的前端：只有逻辑，页面由站点写。菜单由站点传进来
-export const mailPlugin = ({ menus = [] } = {}) => ({ name: 'mail', protocol: '0.1', requires: [], menus })
+// 邮件的前端：只有逻辑，页面由站点写。界面上的几块由站点传进来
+import { definePlugin } from 'eavekit-web'
+
+export const mailPlugin = ({ blocks = [] } = {}) => definePlugin({ name: 'mail', protocol: '0.1', blocks })
 
 // host.api 见协议第 10 节。每一封是 { id, subject, count, tries, after, error }，after 是什么时候再发，毫秒
 export const createMail = ({ api }) => ({

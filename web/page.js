@@ -1,10 +1,10 @@
 // 现成的邮件页，在后台安装时由插件管理加载。站点也可以不用它，照 index.js 自己写
 import { h } from 'vue'
-import { definePlugin } from 'eavekit-web'
 import { createMail, mailPlugin } from './index.js'
-import { page, stamp } from './parts.js'
+import { inZone, page, stamp } from './parts.js'
 
 export const createPage = host => {
+  inZone(host)
   const mail = createMail(host)
   const load = async ({ s }) => { const [got, all] = await Promise.all([mail.load(), mail.boxes()]); Object.assign(s, { on: got.on, items: got.items, boxes: all.items, checked: all.checked }) }
   const then = (k, what, text) => async () => { await what(); await load(k); k.say(text) }
@@ -22,4 +22,4 @@ export const createPage = host => {
   })
 }
 
-export default host => definePlugin(mailPlugin({ menus: [{ path: '/mail', title: '邮件', component: createPage(host) }] }))
+export default host => mailPlugin({ blocks: [{ id: 'all', path: '/mail', title: '邮件', component: createPage(host), fits: ['page'] }] })

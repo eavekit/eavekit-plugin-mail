@@ -13,12 +13,13 @@ class Mail(Plugin):
     title = "邮件"
     tags = ("通知",)
     protocol = "0.1"
-    version = "0.2.5"
+    version = "0.2.6"
     project = "eavekit/eavekit-plugin-mail"
     depends = ("eavekit/eavekit-plugin-safety >=0.1,<0.2",)
     needs = ("vault",)
     provides = ("mail",)
     metadata = store.meta
+    sealed = (("mail_queue", "to", "mail.letter"), ("mail_queue", "text", "mail.letter"))
     permissions = (Permission("mail:manage", "看和处理等着发的邮件", "邮件"),)
     settings = (
         Setting("mail_box", "用哪家的邮箱", OWN, "选了一家，服务器和端口就不用填", choices=(OWN, *BOXES), careful=True),

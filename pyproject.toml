@@ -4,6 +4,8 @@ version = "0.2.7+eave"  # 发版改这里、插件类里的 version、web/packag
 description = "替别的插件发信，断线了自己会再送"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = ["eavekit>=0.1.25,<0.2"]
 
 [project.optional-dependencies]

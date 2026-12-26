@@ -18,7 +18,7 @@ def build(kit, post: Post) -> APIRouter:
 
     def found(ok) -> None:
         if not ok:
-            raise Refuse("这封已经发完或者撤掉了，刷新看看", 409)
+            raise Refuse("邮件已发送或已删除，请刷新", 409)
 
     @api.get("")
     def queue(me: Me, db: Db):

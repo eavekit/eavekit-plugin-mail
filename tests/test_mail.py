@@ -176,7 +176,7 @@ def test_queue_page(post, mail, client):
     mail.deliver()
     got = client.get("/admin/mail")
     (item,) = got.json()["items"]
-    assert got.json()["on"] and item["subject"] == "标题" and item["tries"] == 1 and item["error"] == "邮箱服务器没有收下"
+    assert got.json()["on"] and item["subject"] == "标题" and item["tries"] == 1 and item["error"] == "邮箱服务器拒绝接收邮件"
     assert "someone" not in got.text and "正文" not in got.text
     post.broken = False
     assert client.post(f"/admin/mail/{item['id']}/again").json() == {"ok": True}
@@ -193,17 +193,17 @@ def test_drop_from_the_queue(post, mail, client):
 def test_try_one(post, client, site):
     assert client.post("/admin/mail/test").json() == {"ok": True} and post.box[0]["to"] == "me@example.com"
     post.broken = True
-    assert client.post("/admin/mail/test").json()["detail"] == "邮箱服务器没有收下"
+    assert client.post("/admin/mail/test").json()["detail"] == "邮箱服务器拒绝接收邮件"
     post.shutdown()
     post.server_close()
-    assert client.post("/admin/mail/test").json()["detail"] == "连不上邮箱服务器"
+    assert client.post("/admin/mail/test").json()["detail"] == "无法连接邮箱服务器"
     site.stored["mail_owner"] = ""
     assert client.post("/admin/mail/test").status_code == 422
 
 
 def test_reasons_say_what_to_fix():
     assert "授权码" in reason(smtplib.SMTPAuthenticationError(535, b"me@example.com bad"))
-    assert "端口" in reason(ssl.SSLError("x")) and "连不上" in reason(TimeoutError()) and "日志" in reason(KeyError("me@example.com"))
+    assert "端口" in reason(ssl.SSLError("x")) and "无法连接" in reason(TimeoutError()) and "日志" in reason(KeyError("me@example.com"))
 
 
 @pytest.fixture
@@ -244,17 +244,17 @@ def test_password_is_never_shown(aliyun, client, caplog, site):
     assert got.status_code == 502 and "三方客户端安全密码" in got.json()["detail"] and "访问策略" in got.json()["detail"]
     site.stored["mail_password"] = "全角的密码"
     bad = client.post("/admin/mail/test")
-    assert "不认这个账号" in bad.json()["detail"]
+    assert "账号或授权码错误" in bad.json()["detail"]
     seen = got.text + bad.text + client.get("/admin/mail").text + client.get("/admin/mail/boxes").text + json.dumps(caplog.messages)
     assert "abcd" not in seen and "全角的密码" not in seen and "hi@example.com" not in seen
 
 
 @pytest.mark.parametrize("says,told", [
     ({"AUTH": "535 5.7.139 Authentication unsuccessful, basic authentication is disabled."}, "不再收密码登录"),
-    ({"AUTH": "535 Error: login too frequently"}, "发得太多太快"),
-    ({"MAIL": "553 sender must equal auth user"}, "要和登录的账号一样"),
-    ({"RCPT": "550 mailbox full, over quota"}, "收件地址被退回"),
-    ({"DATA": "554 too frequently sending"}, "发得太多太快"),
+    ({"AUTH": "535 Error: login too frequently"}, "发送过于频繁"),
+    ({"MAIL": "553 sender must equal auth user"}, "需要与邮箱账号一致"),
+    ({"RCPT": "550 mailbox full, over quota"}, "收件地址被拒绝"),
+    ({"DATA": "554 too frequently sending"}, "发送过于频繁"),
 ])
 def test_what_went_wrong(aliyun, client, says, told):
     aliyun.says = says

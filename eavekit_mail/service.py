@@ -41,21 +41,21 @@ def too_many(e: Exception) -> bool:
 def reason(e: Exception, box=None) -> str:
     """给站长看的原因，不带地址和服务器的原话。box 是选的那家邮箱。"""
     if too_many(e):
-        return "发得太多太快，邮箱服务器先拦下了，过一会儿再试"
+        return "发送过于频繁，已被邮箱服务器限制，稍后自动重试"
     if isinstance(e, smtplib.SMTPAuthenticationError):
         if "5.7.139" in said(e) or "basic authentication is disabled" in said(e):
             return "这家邮箱不再收密码登录，要换一家"
         more = f"。密码在这里拿：{box.password}" + (f"。{box.refused}" if box.refused else "") if box else ""
-        return f"邮箱服务器不认这个账号或授权码{more}"
+        return f"邮箱账号或授权码错误{more}"
     says = (  # SMTPException 和 SSLError 都算 OSError，所以 OSError 放最后
-        (smtplib.SMTPSenderRefused, "邮箱服务器不让用这个地址发，多半要和登录的账号一样"),
-        (smtplib.SMTPRecipientsRefused, "收件地址被退回"),
-        (smtplib.SMTPException, "邮箱服务器没有收下"),
-        (ssl.SSLError, "加密连接没连成，看看端口对不对"),
-        (OSError, "连不上邮箱服务器"),
-        (ValueError, "信的内容读不出来，撤掉它"),
+        (smtplib.SMTPSenderRefused, "邮箱服务器拒绝此发件地址，通常需要与邮箱账号一致"),
+        (smtplib.SMTPRecipientsRefused, "收件地址被拒绝"),
+        (smtplib.SMTPException, "邮箱服务器拒绝接收邮件"),
+        (ssl.SSLError, "加密连接失败，请检查端口"),
+        (OSError, "无法连接邮箱服务器"),
+        (ValueError, "邮件内容无法读取，请删除此邮件"),
     )
-    return next((text for kind, text in says if isinstance(e, kind)), "没发出去，看看日志")
+    return next((text for kind, text in says if isinstance(e, kind)), "发送失败，请查看日志")
 
 
 class Post:
@@ -142,10 +142,10 @@ class Post:
     def test(self) -> None:
         """现在就给站长发一封。没成抛 Refuse，写明原因。"""
         if not (self.on and self.set("owner")):
-            raise Refuse(f"先填好{'账号、密码' if self.box else '邮箱服务器、从哪个地址发'}和站长的邮箱", 422)
+            raise Refuse(f"请先填写{'账号、密码' if self.box else '邮箱服务器、发件地址'}和站长的邮箱", 422)
         line = Line(self.set)
         try:
-            line.send(self.write(self.set("owner"), "试一封", "收到这封，说明发信的设置是对的。"))
+            line.send(self.write(self.set("owner"), "测试邮件", "收到此邮件，说明邮件设置正确。"))
         except Exception as e:
             log.warning("试发没成：%s", type(e).__name__)
             raise Refuse(reason(e, self.box), 502) from None

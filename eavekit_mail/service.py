@@ -7,7 +7,7 @@ import time
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
-from eavekit import Refuse
+from eavekit import Refuse, sql
 from sqlalchemy import delete, func, insert, select, true, update
 
 from .boxes import BOXES
@@ -111,8 +111,7 @@ class Post:
         owner, key = self.set("owner"), f"owner {kind}"
         if not (self.on and owner):
             return
-        if db.get_bind().dialect.name == "postgresql":  # 两件事同时来，排着队攒
-            db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"mail {kind}", 0))))
+        sql.lock(db, f"mail {kind}")  # 两件事同时来，排着队攒
         row = db.execute(select(q).where(q.c.key == key).with_for_update()).first()
         if not row:
             wait = (self.last.get(kind, 0) - now_ms()) / MINUTE + 10

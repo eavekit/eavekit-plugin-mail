@@ -313,7 +313,8 @@ def test_who_may(client, can, status):
 def test_old_queue_goes_on(site):
     """0.1.0 排着队的信，升上来照样发。"""
     with site.session() as db:
-        db.execute(text('CREATE TABLE mail_queue (id VARCHAR(32) PRIMARY KEY, key VARCHAR(80) NOT NULL UNIQUE, "to" TEXT NOT NULL, subject VARCHAR(200) NOT NULL, '
+        key, to = map(site.eng.dialect.identifier_preparer.quote_identifier, ("key", "to"))
+        db.execute(text(f"CREATE TABLE mail_queue (id VARCHAR(32) PRIMARY KEY, {key} VARCHAR(80) NOT NULL UNIQUE, {to} TEXT NOT NULL, subject VARCHAR(200) NOT NULL, "
                         "text TEXT NOT NULL, stop VARCHAR(300) NOT NULL, count BIGINT NOT NULL, tries BIGINT NOT NULL, after BIGINT NOT NULL)"))
         db.commit()
     kit = Kit(site, [Safe(), Mail()], replace=OURS)

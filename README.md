@@ -31,7 +31,7 @@ kit = Kit(Site(), [Mail()])
 
 页面用现成的：`import mail from 'eavekit-mail-web/page.js'`，把 `mail(host)` 放进 `createKit` 的 `plugins`。装了插件管理的站点，在后台装上就有。
 
-要协议 0.1，SQLite 或 PostgreSQL 都行，不用参数。站点每分钟调一次 `kit.run_tasks(db)`。
+要协议 0.1，SQLite、PostgreSQL、MySQL、MariaDB 都行，不用参数。站点每分钟调一次 `kit.run_tasks(db)`。
 
 不要它：从清单里去掉，重启。
 
@@ -117,6 +117,12 @@ kit = Kit(Site(), [Mail()])
 没发出去的信留在 `mail_queue`，重新装上会接着发，可能已经过时，不想发就先清空这张表。不再要了，先备份，再删 `mail_queue` 表。
 
 ## 升级记录
+
+### 0.2.7
+
+MySQL、MariaDB 也能用了，给站长的提醒在那上面也排着队攒，不会各发一封。别的没有变。
+
+要框架 0.1.25。没有升级步骤，能直接退回 0.2.6。
 
 ### 0.2.6
 

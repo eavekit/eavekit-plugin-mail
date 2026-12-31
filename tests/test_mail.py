@@ -250,7 +250,7 @@ def test_password_is_never_shown(aliyun, client, caplog, site):
 
 
 @pytest.mark.parametrize("says,told", [
-    ({"AUTH": "535 5.7.139 Authentication unsuccessful, basic authentication is disabled."}, "不再收密码登录"),
+    ({"AUTH": "535 5.7.139 Authentication unsuccessful, basic authentication is disabled."}, "不支持密码登录"),
     ({"AUTH": "535 Error: login too frequently"}, "发送过于频繁"),
     ({"MAIL": "553 sender must equal auth user"}, "需要与邮箱账号一致"),
     ({"RCPT": "550 mailbox full, over quota"}, "收件地址被拒绝"),

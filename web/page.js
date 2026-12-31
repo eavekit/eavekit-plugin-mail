@@ -16,10 +16,10 @@ export const createPage = host => {
       h('h3', '待发送'),
       k.s.items.length ? h('ul', k.s.items.map(x => k.row(x.id, x.subject, [
         x.count > 1 && `合并 ${x.count} 条`, x.tries ? `已尝试 ${x.tries} 次，将于 ${stamp(x.after)} 重试` : `将于 ${stamp(x.after)} 发送`, x.error && h('small', { class: 'bad' }, x.error)
-      ], [k.act('立即发送', then(k, () => mail.again(x.id), '将在 1 分钟内发送')), k.sure(x.id, '删除', '删除后无法恢复', '删除', then(k, () => mail.drop(x.id), '邮件已删除'))]))) : k.none('没有待发送的邮件'),
+      ], [k.act('立即发送', then(k, () => mail.again(x.id), '将在 1 分钟内发送')), k.sure(x.id, '删除', '删除后无法恢复', '删除', then(k, () => mail.drop(x.id), '已删除邮件'))]))) : k.none('暂无待发送的邮件'),
       h('details', [h('summary', '如何获取授权码'), h('ul', k.s.boxes.map(b => k.row(b.name, b.name, [b.password, b.refused], h('a', { href: b.page, target: '_blank', rel: 'noopener noreferrer' }, '官方说明')))), h('small', `根据各服务商官方说明整理，更新于 ${k.s.checked}`)])
     ]
   })
 }
 
-export default host => mailPlugin({ blocks: [{ id: 'all', path: '/mail', title: '邮件', component: createPage(host), fits: ['page'] }] })
+export default host => mailPlugin({ blocks: [{ id: 'all', path: '/mail', title: '邮件', component: createPage(host), perm: 'mail:manage', fits: ['page'] }] })

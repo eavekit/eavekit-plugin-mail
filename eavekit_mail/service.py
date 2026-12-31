@@ -44,8 +44,8 @@ def reason(e: Exception, box=None) -> str:
         return "发送过于频繁，已被邮箱服务器限制，稍后自动重试"
     if isinstance(e, smtplib.SMTPAuthenticationError):
         if "5.7.139" in said(e) or "basic authentication is disabled" in said(e):
-            return "这家邮箱不再收密码登录，要换一家"
-        more = f"。密码在这里拿：{box.password}" + (f"。{box.refused}" if box.refused else "") if box else ""
+            return "此邮箱服务商已不支持密码登录，请更换服务商"
+        more = f"。授权码获取位置：{box.password}" + (f"。{box.refused}" if box.refused else "") if box else ""
         return f"邮箱账号或授权码错误{more}"
     says = (  # SMTPException 和 SSLError 都算 OSError，所以 OSError 放最后
         (smtplib.SMTPSenderRefused, "邮箱服务器拒绝此发件地址，通常需要与邮箱账号一致"),
@@ -147,7 +147,7 @@ class Post:
         try:
             line.send(self.write(self.set("owner"), "测试邮件", "收到此邮件，说明邮件设置正确。"))
         except Exception as e:
-            log.warning("试发没成：%s", type(e).__name__)
+            log.warning("测试邮件发送失败：%s", type(e).__name__)
             raise Refuse(reason(e, self.box), 502) from None
         finally:
             line.close()

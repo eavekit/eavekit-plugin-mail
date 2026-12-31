@@ -97,7 +97,7 @@ import mail from 'eavekit-mail-web/page.js'
 | `mail_host` | 邮箱服务器 | 空 | 仅“自定义”时需要填写；留空则不发送邮件 |
 | `mail_port` | 端口 | 465 | 仅“自定义”时需要填写。465 端口使用 SSL/TLS，其他端口使用 STARTTLS |
 | `mail_user` | 邮箱账号 | 空 | |
-| `mail_password` | 密码或授权码 | 空 | 加密保存，不会显示 |
+| `mail_password` | 密码或授权码 | 空 | 加密保存 |
 | `mail_from` | 发件地址 | 空 | 选择服务商时可留空，默认使用邮箱账号；“自定义”时留空则不发送邮件 |
 | `mail_name` | 发件人名称 | 空 | |
 | `mail_owner` | 站长的邮箱 | 空 | 留空则不向站长发送 |
@@ -130,7 +130,7 @@ import mail from 'eavekit-mail-web/page.js'
 
 ## 升级记录
 
-### 0.2.8
+### 0.2.9
 
 各版本的更新内容、升级方法和能否回退，见 [CHANGELOG.md](CHANGELOG.md)。
 

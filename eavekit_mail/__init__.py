@@ -6,6 +6,7 @@ from . import store
 from .api import build
 from .boxes import BOXES, OWN
 from .service import Post
+from .text import T
 
 
 class Mail(Plugin):
@@ -20,18 +21,18 @@ class Mail(Plugin):
     provides = ("mail",)
     metadata = store.meta
     sealed = (("mail_queue", "to", "mail.letter"), ("mail_queue", "text", "mail.letter"))
-    permissions = (Permission("mail:manage", "管理发件队列", "邮件"),)
+    permissions = (Permission("mail:manage", T("perm.manage"), T("plugin.title")),)
     settings = (
-        Setting("mail_box", "邮箱服务商", OWN, "选择服务商后，无需填写服务器和端口", choices=(OWN, *BOXES), careful=True),
-        Setting("mail_host", "邮箱服务器", "", "仅“自定义”时需要填写；留空则不发送邮件", careful=True),
-        Setting("mail_port", "端口", 465, "仅“自定义”时需要填写。465 端口使用 SSL/TLS，其他端口使用 STARTTLS", least=1, most=65535, careful=True),
-        Setting("mail_user", "邮箱账号", "", careful=True),
-        Setting("mail_password", "密码或授权码", "", "加密保存", secret=True, careful=True),
-        Setting("mail_from", "发件地址", "", "选择服务商时可留空，默认使用邮箱账号；“自定义”时留空则不发送邮件"),
-        Setting("mail_name", "发件人名称", ""),
-        Setting("mail_owner", "站长的邮箱", "", "留空则不向站长发送", careful=True),
+        Setting("mail_box", T("set.box"), OWN, T("set.box.help"), choices=(OWN, *BOXES), careful=True),
+        Setting("mail_host", T("set.host"), "", T("set.host.help"), careful=True),
+        Setting("mail_port", T("set.port"), 465, T("set.port.help"), least=1, most=65535, careful=True),
+        Setting("mail_user", T("set.user"), "", careful=True),
+        Setting("mail_password", T("set.password"), "", T("set.password.help"), secret=True, careful=True),
+        Setting("mail_from", T("set.from"), "", T("set.from.help")),
+        Setting("mail_name", T("set.name"), ""),
+        Setting("mail_owner", T("set.owner"), "", T("set.owner.help"), careful=True),
     )
-    tasks = (Task("发送邮件", "send", 1, last=True),)  # 同一轮里别的任务刚排的，也一起发
+    tasks = (Task("发送邮件", "send", 1, last=True, title=T("task.send")),)  # 同一轮里别的任务刚排的，也一起发
     slots = {"monitor.checks": "troubles"}
 
     def setup(self, kit):
@@ -53,4 +54,4 @@ class Mail(Plugin):
 
     def troubles(self, db):
         stuck = self.post.stuck(db)
-        return {"mail stuck": f"有 {stuck} 封邮件发送失败，请检查邮箱设置"} if stuck else {}
+        return {"mail stuck": T("stuck", n=stuck)} if stuck else {}

@@ -87,6 +87,16 @@ def test_owner_gets_one_letter_for_many_things(post, mail):
     assert len(post.box) == 2 and mail.waiting() == 0
 
 
+@pytest.mark.parametrize("lang, want", [("en", "2 more"), ("", "另外还有 2 条"), ("zh-CN", "另外还有 2 条")])
+def test_how_many_more_in_the_language_of_the_owner(post, mail, lang, want):
+    """正文已经换好语言再交来的，末尾那句也要用同一种。"""
+    for i in range(12):
+        mail.tell_owner("comments", "New comment", f"Number {i}.", lang=lang)
+    mail.deliver(10)
+    body = post.box[0].get_content()
+    assert want in body and (lang != "en" or "另外" not in body)
+
+
 def test_unreadable_letter_does_not_block_the_next(post, mail, site):
     mail.tell_owner("alerts", "有问题", "第一件")
     with site.session() as db:

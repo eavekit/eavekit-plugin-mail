@@ -8,11 +8,12 @@ from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
 from eavekit import Refuse, i18n, sql
+from eavekit.i18n import again, told
 from sqlalchemy import delete, func, insert, select, true, update
 
 from .boxes import BOXES
 from .store import queue as q
-from .text import T, again, told
+from .text import T
 
 log = logging.getLogger("eavekit.mail")
 MINUTE = 60_000

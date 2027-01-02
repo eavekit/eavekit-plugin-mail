@@ -86,7 +86,7 @@ The password is stored only on the server and never appears in the admin panel, 
 |---|---|
 | `later(db, key, to, subject, body, minutes=0, stop="", lang="")` | Sends after a few minutes. Only one email is kept for each key, which has up to 80 characters. `stop` is the unsubscribe address. `lang` is the recipient's language, used for text made with the framework's `i18n`. Without it, the site's first language is used |
 | `cancel(db, key)` | Cancels an email that hasn't been sent, and returns whether that worked |
-| `tell_owner(db, kind, subject, body)` | Notifies the owner. Notifications of the same kind within 10 minutes are merged into one email |
+| `tell_owner(db, kind, subject, body, lang="")` | Notifies the owner. Notifications of the same kind within 10 minutes are merged into one email. `lang` is the recipient's language, also used for the line that says how many more there are. Without it, the site's first language is used |
 | `now(key)` | Sends right away instead of waiting for the next round, for example a verification code. Queue it and commit first, then call this in a background task. If it fails, it stays in the queue and is retried as usual |
 
 - For other plugins: when email keeps failing, the number is reported in `monitor.checks`, which the Alerts plugin reads.

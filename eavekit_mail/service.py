@@ -116,17 +116,20 @@ class Post:
         """还没发就撤掉，返回来没来得及。"""
         return db.execute(delete(q).where(q.c.key == key)).rowcount == 1
 
-    def tell_owner(self, db, kind: str, subject: str, text: str) -> None:
-        """给站长的提醒。同一类事攒在一封里，10 分钟内最多发一封。"""
+    def tell_owner(self, db, kind: str, subject: str, text: str, *, lang: str = "") -> None:
+        """给站长的提醒。同一类事攒在一封里，10 分钟内最多发一封。
+
+        lang 是收件人的语言，不给就用站点的第一种。标题和正文已经换好语言的也要给，“另外还有几条”照它写。"""
         owner, key = self.set("owner"), f"owner {kind}"
+        lang = lang or self.kit.host.languages[0]
         if not (self.on and owner):
             return
         sql.lock(db, f"mail {kind}")  # 两件事同时来，排着队攒
         row = db.execute(select(q).where(q.c.key == key).with_for_update()).first()
         if not row:
             wait = (self.last.get(kind, 0) - now_ms()) / MINUTE + 10
-            return self.later(db, key, owner, subject, text, minutes=max(1, wait))
-        new, text = {"count": row.count + 1}, i18n.local(text, self.kit.host.languages[0])
+            return self.later(db, key, owner, subject, text, minutes=max(1, wait), lang=lang)
+        new, text = {"count": row.count + 1, "lang": lang}, i18n.local(text, lang)
         if row.count < MANY:
             try:
                 text = f"{self.vault.open(USE, row.text)}\n\n{text}"

@@ -14,7 +14,7 @@ class Mail(Plugin):
     title = "邮件"
     tags = ("通知",)
     protocol = "0.1"
-    version = "0.2.10"
+    version = "0.2.11"
     project = "eavekit/eavekit-plugin-mail"
     depends = ("eavekit/eavekit-plugin-safety >=0.1,<0.2",)
     needs = ("vault",)

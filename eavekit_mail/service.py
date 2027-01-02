@@ -7,11 +7,12 @@ import time
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
-from eavekit import Refuse, sql
+from eavekit import Refuse, i18n, sql
 from sqlalchemy import delete, func, insert, select, true, update
 
 from .boxes import BOXES
 from .store import queue as q
+from .text import T, again, told
 
 log = logging.getLogger("eavekit.mail")
 MINUTE = 60_000
@@ -34,28 +35,32 @@ def said(e: Exception) -> str:
     return " ".join(f"{code} {text.decode(errors='replace') if isinstance(text, bytes) else text}" for code, text in each).lower()
 
 
+LIMITED = "frequen", "too many", "rate limit", "sending limit", "sending quota", "频率", "超过限制"  # i18n: 服务器的原话
+
+
 def too_many(e: Exception) -> bool:
-    return isinstance(e, smtplib.SMTPException) and any(word in said(e) for word in ("frequen", "too many", "rate limit", "sending limit", "sending quota", "频率", "超过限制"))
+    return isinstance(e, smtplib.SMTPException) and any(word in said(e) for word in LIMITED)
 
 
 def reason(e: Exception, box=None) -> str:
     """给站长看的原因，不带地址和服务器的原话。box 是选的那家邮箱。"""
     if too_many(e):
-        return "发送过于频繁，已被邮箱服务器限制，稍后自动重试"
+        return T("limited")
     if isinstance(e, smtplib.SMTPAuthenticationError):
         if "5.7.139" in said(e) or "basic authentication is disabled" in said(e):
-            return "此邮箱服务商已不支持密码登录，请更换服务商"
-        more = f"。授权码获取位置：{box.password}" + (f"。{box.refused}" if box.refused else "") if box else ""
-        return f"邮箱账号或授权码错误{more}"
+            return T("no.password")
+        if not box:
+            return T("auth")
+        return T("auth.more", where=box.password, more=box.refused) if box.refused else T("auth.where", where=box.password)
     says = (  # SMTPException 和 SSLError 都算 OSError，所以 OSError 放最后
-        (smtplib.SMTPSenderRefused, "邮箱服务器拒绝此发件地址，通常需要与邮箱账号一致"),
-        (smtplib.SMTPRecipientsRefused, "收件地址被拒绝"),
-        (smtplib.SMTPException, "邮箱服务器拒绝接收邮件"),
-        (ssl.SSLError, "加密连接失败，请检查端口"),
-        (OSError, "无法连接邮箱服务器"),
-        (ValueError, "邮件内容无法读取，请删除此邮件"),
+        (smtplib.SMTPSenderRefused, T("sender")),
+        (smtplib.SMTPRecipientsRefused, T("recipient")),
+        (smtplib.SMTPException, T("rejected")),
+        (ssl.SSLError, T("tls")),
+        (OSError, T("connect")),
+        (ValueError, T("unreadable")),
     )
-    return next((text for kind, text in says if isinstance(e, kind)), "发送失败，请查看日志")
+    return next((text for kind, text in says if isinstance(e, kind)), T("failed"))
 
 
 class Post:
@@ -87,11 +92,15 @@ class Post:
     def on(self) -> bool:
         return all(self.set(key) for key in ("host", "from", *(("user", "password") if self.box else ())))
 
-    def later(self, db, key: str, to: str, subject: str, text: str, *, minutes: float = 0, stop: str = "") -> None:
-        """排一封，过 minutes 分钟发。同一个 key 已经在排的不再排。stop 是退订地址。"""
+    def later(self, db, key: str, to: str, subject: str, text: str, *, minutes: float = 0, stop: str = "", lang: str = "") -> None:
+        """排一封，过 minutes 分钟发。同一个 key 已经在排的不再排。stop 是退订地址。
+
+        lang 是收件人的语言，标题和正文能换语言的就换成它，不给就用站点的第一种。只有中文的照发。"""
         if self.on and to and not db.scalar(select(q.c.id).where(q.c.key == key)):
+            lang = lang or (self.kit.host.languages[0] if isinstance(text, i18n.Text) else "")
+            subject, text = i18n.local((subject, text), lang) if lang else (subject, text)
             sealed = {"to": self.vault.seal(USE, to), "text": self.vault.seal(USE, text)}
-            db.execute(insert(q).values(key=key, subject=line(subject), stop=stop, after=now_ms() + int(minutes * MINUTE), **sealed))
+            db.execute(insert(q).values(key=key, subject=line(subject), stop=stop, lang=lang or None, after=now_ms() + int(minutes * MINUTE), **sealed))
 
     def now(self, key: str) -> None:
         """这封不等下一轮，马上发，例如验证码。排好并且提交以后，放在后台任务里调。没成就留在队列里，照常重试。"""
@@ -116,7 +125,7 @@ class Post:
         if not row:
             wait = (self.last.get(kind, 0) - now_ms()) / MINUTE + 10
             return self.later(db, key, owner, subject, text, minutes=max(1, wait))
-        new = {"count": row.count + 1}
+        new, text = {"count": row.count + 1}, i18n.local(text, self.kit.host.languages[0])
         if row.count < MANY:
             try:
                 text = f"{self.vault.open(USE, row.text)}\n\n{text}"
@@ -130,8 +139,9 @@ class Post:
 
     # ---------- 给站长看的 ----------
     def waiting(self, db) -> list[dict]:
-        cols = q.c.id, q.c.subject, q.c.count, q.c.tries, q.c.after, q.c.error
-        return [{**r._mapping, "error": r.error or ""} for r in db.execute(select(*cols).order_by(q.c.after))]
+        cols = q.c.id, q.c.subject, q.c.count, q.c.tries, q.c.after, q.c.error, q.c.said
+        return [{"id": r.id, "subject": r.subject, "count": r.count, "tries": r.tries, "after": r.after, "error": again(r.error or "", r.said)}
+                for r in db.execute(select(*cols).order_by(q.c.after))]
 
     def again(self, db, lid: str) -> bool:
         return db.execute(update(q).where(q.c.id == lid).values(after=0)).rowcount == 1
@@ -142,10 +152,10 @@ class Post:
     def test(self) -> None:
         """现在就给站长发一封。没成抛 Refuse，写明原因。"""
         if not (self.on and self.set("owner")):
-            raise Refuse(f"请先填写{'账号、密码' if self.box else '邮箱服务器、发件地址'}和站长的邮箱", 422)
+            raise Refuse(T("fill.box") if self.box else T("fill.own"), 422)
         line = Line(self.set)
         try:
-            line.send(self.write(self.set("owner"), "测试邮件", "收到此邮件，说明邮件设置正确。"))
+            line.send(self.write(self.set("owner"), i18n.local(T("test.subject")), i18n.local(T("test.text"))))
         except Exception as e:
             log.warning("测试邮件发送失败：%s", type(e).__name__)
             raise Refuse(reason(e, self.box), 502) from None
@@ -171,7 +181,8 @@ class Post:
             line.close()
             log.warning("邮件没发出去，第 %s 次：%s", letter.tries + 1, type(e).__name__)
             if letter.tries < len(RETRY):
-                self.finish(update(q).where(q.c.id == letter.id).values(error=reason(e, self.box)))
+                why = reason(e, self.box)
+                self.finish(update(q).where(q.c.id == letter.id).values(error=why, said=told(why)))
                 return not too_many(e)
         self.finish(delete(q).where(q.c.id == letter.id))
         return True
@@ -197,9 +208,11 @@ class Post:
         return row
 
     def compose(self, letter) -> EmailMessage:
-        text = self.vault.open(USE, letter.text)
+        text, lang = self.vault.open(USE, letter.text), letter.lang or i18n.SOURCE
         if letter.count > MANY:
-            text += f"\n\n另外还有 {letter.count - MANY} 条。"
+            text += "\n\n" + T("more", n=letter.count - MANY).to(lang)
+        if letter.stop:
+            text += "\n\n" + T("stop", link=letter.stop).to(lang)
         return self.write(self.vault.open(USE, letter.to), letter.subject, text, letter.stop)
 
     def write(self, to: str, subject: str, text: str, stop: str = "") -> EmailMessage:
@@ -208,7 +221,6 @@ class Post:
         mail["Message-ID"], mail["Auto-Submitted"] = make_msgid(domain=sender.rpartition("@")[2]), "auto-generated"
         if stop:
             mail["List-Unsubscribe"], mail["List-Unsubscribe-Post"] = f"<{stop}>", "List-Unsubscribe=One-Click"
-            text += f"\n\n不想再收到，点这里：{stop}"
         mail.set_content(text)
         return mail
 

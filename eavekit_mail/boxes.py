@@ -4,8 +4,10 @@
 
 from dataclasses import dataclass
 
+from .text import T
+
 CHECKED = "2026-12-25"
-OWN = "自定义"
+OWN = "自定义"  # i18n: 存进设置的值
 
 
 @dataclass(frozen=True)
@@ -15,40 +17,47 @@ class Box:
     page: str  # 官方说明
     refused: str = ""  # 登录不上时，除了密码还该看哪里
     port: int = 465  # 几家都收全程加密的 465
+    title: str = ""  # 显示的名字，能换语言。下面 BOXES 的键是存进设置的值，不能改
 
 
 BOXES = {
-    "阿里云企业邮箱": Box(
+    "阿里云企业邮箱": Box(  # i18n: 存进设置的值
         "smtp.qiye.aliyun.com",
-        "网页邮箱：设置、账户与安全、账户安全、三方客户端安全密码",
+        T("box.qiye.password"),
         "https://help.aliyun.com/zh/document_detail/36576.html",
-        "新账号默认不让程序登录，管理员要先在域管理后台的“安全、账号安全、访问策略”里关掉三方客户端访问策略，等 5 分钟",
+        T("box.qiye.refused"),
+        title=T("box.qiye"),
     ),
-    "阿里云邮件推送": Box(
+    "阿里云邮件推送": Box(  # i18n: 存进设置的值
         "smtpdm.aliyun.com",
-        "邮件推送控制台：发信地址、设置 SMTP 密码",
+        T("box.push.password"),
         "https://help.aliyun.com/zh/direct-mail/smtp-endpoints",
-        "这个地址只管杭州区，别的区选自定义；刚建的发信地址要等 10 分钟",
+        T("box.push.refused"),
+        title=T("box.push"),
     ),
-    "QQ 邮箱": Box(
+    "QQ 邮箱": Box(  # i18n: 存进设置的值
         "smtp.qq.com",
-        "网页邮箱：设置、账号与安全、安全设置，开启服务后生成授权码。不是 QQ 密码",
+        T("box.qq.password"),
         "https://help.mail.qq.com/detail/108/1090",
+        title=T("box.qq"),
     ),
-    "腾讯企业邮箱": Box(
+    "腾讯企业邮箱": Box(  # i18n: 存进设置的值
         "smtp.exmail.qq.com",
-        "邮箱的密码；开了安全登录的，在网页邮箱的设置里生成客户端专用密码",
+        T("box.exmail.password"),
         "https://open.work.weixin.qq.com/help2/pc/19886",
+        title=T("box.exmail"),
     ),
-    "163 邮箱": Box(
+    "163 邮箱": Box(  # i18n: 存进设置的值
         "smtp.163.com",
-        "网页邮箱：设置、POP3/SMTP/IMAP，开启服务后生成授权码，只显示一次",
+        T("box.163.password"),
         "https://help.mail.163.com/faqDetail.do?code=d7a5dc8471cd0c0e8b4b8f4f8e49998b374173cfe9171305fa1ce630d7f67ac2a5feb28b66796d3b",
+        title=T("box.163"),
     ),
     "Gmail": Box(
         "smtp.gmail.com",
-        "谷歌账号先开两步验证，再到 myaccount.google.com/apppasswords 建一个应用专用密码",
+        T("box.gmail.password"),
         "https://support.google.com/accounts/answer/185833",
-        "单位和学校的账号、开了高级保护的账号没有应用专用密码",
+        T("box.gmail.refused"),
+        title=T("box.gmail"),
     ),
 }

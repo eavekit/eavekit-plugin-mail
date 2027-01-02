@@ -14,6 +14,7 @@ from eavekit_mail import Mail
 from eavekit_mail.boxes import BOXES, Box
 from eavekit_mail.service import reason
 from eavekit_mail.store import queue as q
+from eavekit_mail.text import T
 
 
 @pytest.fixture
@@ -328,3 +329,30 @@ def test_old_queue_goes_on(site):
         site.stored |= {"mail_host": "127.0.0.1", "mail_port": server.server_address[1], "mail_from": "blog@example.com"}
         kit.service("mail").run()
         assert "旧的" in server.box[0].get_content()
+
+
+def test_in_english(post, mail, client, site):
+    site.languages = ("zh-CN", "en")
+    ask = {"headers": {"accept-language": "en"}}
+    names = [b["name"] for b in client.get("/admin/mail/boxes", **ask).json()["items"]]
+    assert "QQ Mail" in names and len(names) == len(client.get("/admin/mail/boxes").json()["items"])
+    assert client.post("/admin/mail/test", **ask).json() == {"ok": True} and post.box[0]["subject"] == "Test email"
+    mail.later("k", "b@example.com", "标题", "正文")
+    post.broken = True
+    mail.deliver()
+    texts = [client.get("/admin/mail", headers={"accept-language": x}).json()["items"][0]["error"] for x in ("zh-CN", "en")]
+    assert texts == ["邮箱服务器拒绝接收邮件", "The mail server rejected the email"]
+
+
+def test_letter_in_the_language_of_the_reader(post, mail, site):
+    """能换语言的照收件人的语言写，没给就用站点的第一种。只有中文的照发，结尾那句也是中文。"""
+    site.languages = ("en", "zh-CN")
+    title, text = T("test.subject"), T("test.text")
+    mail.later("a", "a@example.com", title, text, stop="https://example.com/stop")
+    mail.later("b", "b@example.com", title, text, lang="zh-CN")
+    mail.later("c", "c@example.com", "标题", "正文", stop="https://example.com/stop")
+    mail.deliver()
+    got = {m["to"]: (m["subject"], m.get_content()) for m in post.box}
+    assert got["a@example.com"][0] == "Test email" and "To stop getting these emails" in got["a@example.com"][1]
+    assert got["b@example.com"][0] == "测试邮件"
+    assert got["c@example.com"][0] == "标题" and "不想再收到" in got["c@example.com"][1]

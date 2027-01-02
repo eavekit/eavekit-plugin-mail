@@ -3,6 +3,7 @@
   "perm.manage": "管理发件队列",
   "set.box": "邮箱服务商",
   "set.box.help": "选择服务商后，无需填写服务器和端口",
+  "box.own": "自定义",
   "set.host": "邮箱服务器",
   "set.host.help": "仅“自定义”时需要填写；留空则不发送邮件",
   "set.port": "端口",

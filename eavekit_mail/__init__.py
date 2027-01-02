@@ -14,7 +14,7 @@ class Mail(Plugin):
     title = "邮件"
     tags = ("通知",)
     protocol = "0.1"
-    version = "0.2.9"
+    version = "0.2.10"
     project = "eavekit/eavekit-plugin-mail"
     depends = ("eavekit/eavekit-plugin-safety >=0.1,<0.2",)
     needs = ("vault",)
@@ -23,7 +23,8 @@ class Mail(Plugin):
     sealed = (("mail_queue", "to", "mail.letter"), ("mail_queue", "text", "mail.letter"))
     permissions = (Permission("mail:manage", T("perm.manage"), T("plugin.title")),)
     settings = (
-        Setting("mail_box", T("set.box"), OWN, T("set.box.help"), choices=(OWN, *BOXES), careful=True),
+        Setting("mail_box", T("set.box"), OWN, T("set.box.help"), choices=(OWN, *BOXES), careful=True,
+                labels={OWN: T("box.own"), **{name: box.title for name, box in BOXES.items()}}),
         Setting("mail_host", T("set.host"), "", T("set.host.help"), careful=True),
         Setting("mail_port", T("set.port"), 465, T("set.port.help"), least=1, most=65535, careful=True),
         Setting("mail_user", T("set.user"), "", careful=True),
